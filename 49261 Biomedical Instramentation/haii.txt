@@ -1,0 +1,6 @@
+what will need doing in this folder:
+signal preprocessing?
+    - python?
+    - C/C++?
+    - matlab?
+embedded stuff?
