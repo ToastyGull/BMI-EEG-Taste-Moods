@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""
+BITalino EEG Recording Application
+Main GUI Application for EEG data acquisition and management
+"""
+
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+import threading
+import time
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.animation import FuncAnimation
+import queue
+import webbrowser
+import os
+
+from bitalino_interface import BITalinoInterface
+from data_manager import DataManager
+from web_server import WebServer
+
+class EEGRecorderApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("BITalino EEG Recorder - Professional Edition")
+        self.root.geometry("1200x800")
+
+        # Initialize components
+        self.bitalino = BITalinoInterface()
+        self.data_manager = DataManager()
+        self.web_server = WebServer()
+
+        # Recording state
+        self.recording = False
+        self.recording_thread = None
+        self.data_queue = queue.Queue(maxsize=100)  # Limit queue size to prevent memory issues
+        self.recording_data = []
+        self.session_notes = ""
+
+        # Setup GUI
+        self.setup_gui()
+
+        # Connect web server to BITalino interface
+        self.web_server.bitalino_interface = self.bitalino
+
+        # Start web server in background
+        self.web_server_thread = threading.Thread(target=self.web_server.start, daemon=True)
+        self.web_server_thread.start()
+
+    def setup_gui(self):
+        # Create main notebook for tabs
+        notebook = ttk.Notebook(self.root)
+        notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+
+        # Connection Tab
+        self.setup_connection_tab(notebook)
+
+        # Recording Tab
+        self.setup_recording_tab(notebook)
+
+        # Data Management Tab
+        self.setup_data_tab(notebook)
+
+        # Web Interface Tab
+        self.setup_web_tab(notebook)
+
+    def setup_connection_tab(self, notebook):
+        conn_frame = ttk.Frame(notebook)
+        notebook.add(conn_frame, text="Connection")
+
+        # Connection settings
+        ttk.Label(conn_frame, text="BITalino Connection Settings", font=("Arial", 16, "bold")).pack(pady=10)
+
+        # MAC Address / Serial Port
+        conn_settings = ttk.LabelFrame(conn_frame, text="Device Connection", padding=20)
+        conn_settings.pack(fill=tk.X, padx=20, pady=10)
+
+        ttk.Label(conn_settings, text="MAC Address:").grid(row=0, column=0, sticky=tk.W, padx=5)
+        self.mac_entry = ttk.Entry(conn_settings, width=30)
+        self.mac_entry.insert(0, "XX:XX:XX:XX:XX:XX")
+        self.mac_entry.grid(row=0, column=1, padx=5)
+
+        ttk.Label(conn_settings, text="Serial Port (macOS):").grid(row=1, column=0, sticky=tk.W, padx=5)
+        self.serial_entry = ttk.Entry(conn_settings, width=30)
+        self.serial_entry.insert(0, "/dev/tty.BITalino-XX-XX-DevB")
+        self.serial_entry.grid(row=1, column=1, padx=5)
+
+        # Sampling rate
+        ttk.Label(conn_settings, text="Sampling Rate (Hz):").grid(row=2, column=0, sticky=tk.W, padx=5)
+        self.sampling_rate = ttk.Combobox(conn_settings, values=[10, 100, 1000], state="readonly")
+        self.sampling_rate.set(1000)
+        self.sampling_rate.grid(row=2, column=1, padx=5, sticky=tk.W)
+
+        # Connection buttons
+        button_frame = ttk.Frame(conn_settings)
+        button_frame.grid(row=3, column=0, columnspan=2, pady=20)
+
+        self.connect_btn = ttk.Button(button_frame, text="Connect", command=self.connect_device)
+        self.connect_btn.pack(side=tk.LEFT, padx=5)
+
+        self.disconnect_btn = ttk.Button(button_frame, text="Disconnect", command=self.disconnect_device, state=tk.DISABLED)
+        self.disconnect_btn.pack(side=tk.LEFT, padx=5)
+
+        # Status
+        self.status_label = ttk.Label(conn_frame, text="Status: Disconnected", font=("Arial", 12))
+        self.status_label.pack(pady=10)
+
+    def setup_recording_tab(self, notebook):
+        rec_frame = ttk.Frame(notebook)
+        notebook.add(rec_frame, text="Recording")
+
+        # Recording controls
+        controls_frame = ttk.LabelFrame(rec_frame, text="Recording Controls", padding=20)
+        controls_frame.pack(fill=tk.X, padx=20, pady=10)
+
+        # Duration settings
+        ttk.Label(controls_frame, text="Recording Duration (seconds):").grid(row=0, column=0, sticky=tk.W)
+        self.duration_var = tk.IntVar(value=60)
+        duration_spin = ttk.Spinbox(controls_frame, from_=5, to=3600, textvariable=self.duration_var, width=10)
+        duration_spin.grid(row=0, column=1, padx=10, sticky=tk.W)
+
+        # Channel selection
+        ttk.Label(controls_frame, text="EEG Channels:").grid(row=1, column=0, sticky=tk.W)
+        self.channels_var = tk.StringVar(value="0,1")
+        channels_entry = ttk.Entry(controls_frame, textvariable=self.channels_var, width=15)
+        channels_entry.grid(row=1, column=1, padx=10, sticky=tk.W)
+        ttk.Label(controls_frame, text="(comma-separated, e.g., 0,1,2)").grid(row=1, column=2, sticky=tk.W)
+
+        # Recording buttons
+        rec_buttons = ttk.Frame(controls_frame)
+        rec_buttons.grid(row=2, column=0, columnspan=3, pady=20)
+
+        self.start_btn = ttk.Button(rec_buttons, text="Start Recording", command=self.start_recording, state=tk.DISABLED)
+        self.start_btn.pack(side=tk.LEFT, padx=5)
+
+        self.stop_btn = ttk.Button(rec_buttons, text="Stop Recording", command=self.stop_recording, state=tk.DISABLED)
+        self.stop_btn.pack(side=tk.LEFT, padx=5)
+
+        # Progress and timer
+        self.progress_var = tk.DoubleVar()
+        self.progress_bar = ttk.Progressbar(controls_frame, variable=self.progress_var, maximum=100)
+        self.progress_bar.grid(row=3, column=0, columnspan=3, sticky=(tk.W, tk.E), pady=10)
+
+        self.timer_label = ttk.Label(controls_frame, text="00:00 / 00:00", font=("Arial", 14))
+        self.timer_label.grid(row=4, column=0, columnspan=3)
+
+        # Notes section
+        notes_frame = ttk.LabelFrame(rec_frame, text="Session Notes", padding=20)
+        notes_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
+
+        self.notes_text = tk.Text(notes_frame, height=8, wrap=tk.WORD)
+        notes_scroll = ttk.Scrollbar(notes_frame, orient=tk.VERTICAL, command=self.notes_text.yview)
+        self.notes_text.configure(yscrollcommand=notes_scroll.set)
+
+        self.notes_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        notes_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Real-time visualization
+        viz_frame = ttk.LabelFrame(rec_frame, text="Real-time EEG Signal", padding=10)
+        viz_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
+
+        self.setup_visualization(viz_frame)
+
+    def setup_data_tab(self, notebook):
+        data_frame = ttk.Frame(notebook)
+        notebook.add(data_frame, text="Data Management")
+
+        # Export settings
+        export_frame = ttk.LabelFrame(data_frame, text="Export Settings", padding=20)
+        export_frame.pack(fill=tk.X, padx=20, pady=10)
+
+        ttk.Label(export_frame, text="Export Format:").grid(row=0, column=0, sticky=tk.W)
+        self.export_format = ttk.Combobox(export_frame, values=["CSV", "HDF5 (.h5)", "EDF", "All Formats"], state="readonly")
+        self.export_format.set("All Formats")
+        self.export_format.grid(row=0, column=1, padx=10, sticky=tk.W)
+
+        ttk.Label(export_frame, text="Export Directory:").grid(row=1, column=0, sticky=tk.W)
+        self.export_dir = tk.StringVar(value=os.path.expanduser("~/Documents/EEG_Recordings"))
+        dir_entry = ttk.Entry(export_frame, textvariable=self.export_dir, width=40)
+        dir_entry.grid(row=1, column=1, padx=10, sticky=tk.W)
+
+        browse_btn = ttk.Button(export_frame, text="Browse", command=self.browse_directory)
+        browse_btn.grid(row=1, column=2, padx=5)
+
+        # Export button
+        export_btn = ttk.Button(export_frame, text="Export Last Recording", command=self.export_data, state=tk.DISABLED)
+        export_btn.grid(row=2, column=0, columnspan=3, pady=20)
+        self.export_btn = export_btn
+
+    def setup_web_tab(self, notebook):
+        web_frame = ttk.Frame(notebook)
+        notebook.add(web_frame, text="Web Interface")
+
+        ttk.Label(web_frame, text="Local Web Interface", font=("Arial", 16, "bold")).pack(pady=20)
+
+        info_text = """
+        The web interface is now running locally on your machine.
+        You can access it through your web browser at:
+
+        http://localhost:5000
+
+        This provides the same functionality as the desktop application
+        but can be accessed from any device on your local network.
+        """
+
+        ttk.Label(web_frame, text=info_text, justify=tk.CENTER).pack(pady=20)
+
+        web_btn = ttk.Button(web_frame, text="Open Web Interface", command=self.open_web_interface)
+        web_btn.pack(pady=10)
+
+    def setup_visualization(self, parent):
+        self.fig, self.ax = plt.subplots(figsize=(10, 4))
+        self.canvas = FigureCanvasTkAgg(self.fig, parent)
+        self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+
+        # Initialize empty plot
+        self.line, = self.ax.plot([], [], 'b-')
+        self.ax.set_title('Real-time EEG Signal')
+        self.ax.set_xlabel('Time (s)')
+        self.ax.set_ylabel('Amplitude (μV)')
+        self.ax.grid(True)
+        
+        # Initialize visualization buffer
+        self.viz_buffer = []
+        self.viz_buffer_size = 1000  # Show last 1000 samples
+        
+        # Start visualization update loop
+        self.start_visualization_updates()
+
+    def connect_device(self):
+        try:
+            mac_addr = self.mac_entry.get()
+            serial_port = self.serial_entry.get()
+            sampling_rate = int(self.sampling_rate.get())
+
+            # Try serial port first (macOS), then MAC address
+            if self.bitalino.connect(serial_port if serial_port.startswith('/dev/') else mac_addr, sampling_rate):
+                self.status_label.config(text="Status: Connected", foreground="green")
+                self.connect_btn.config(state=tk.DISABLED)
+                self.disconnect_btn.config(state=tk.NORMAL)
+                self.start_btn.config(state=tk.NORMAL)
+                messagebox.showinfo("Success", "Connected to BITalino device!")
+            else:
+                raise Exception("Connection failed")
+
+        except Exception as e:
+            messagebox.showerror("Connection Error", f"Failed to connect: {str(e)}")
+
+    def disconnect_device(self):
+        self.bitalino.disconnect()
+        self.status_label.config(text="Status: Disconnected", foreground="red")
+        self.connect_btn.config(state=tk.NORMAL)
+        self.disconnect_btn.config(state=tk.DISABLED)
+        self.start_btn.config(state=tk.DISABLED)
+
+    def start_recording(self):
+        try:
+            channels = [int(x.strip()) for x in self.channels_var.get().split(',')]
+            duration = self.duration_var.get()
+
+            # Clear previous data
+            self.recording_data = []
+            self.session_notes = self.notes_text.get(1.0, tk.END)
+
+            # Start recording
+            self.recording = True
+            self.start_btn.config(state=tk.DISABLED)
+            self.stop_btn.config(state=tk.NORMAL)
+
+            # Start recording thread
+            self.recording_thread = threading.Thread(
+                target=self.recording_worker, 
+                args=(channels, duration),
+                daemon=True
+            )
+            self.recording_thread.start()
+
+            # Start timer update
+            self.start_time = time.time()
+            self.update_timer()
+
+        except Exception as e:
+            messagebox.showerror("Recording Error", f"Failed to start recording: {str(e)}")
+
+    def recording_worker(self, channels, duration):
+        """Background thread for data acquisition"""
+        try:
+            # Turn on LED to indicate recording
+            self.bitalino.set_led(True)
+            print("LED turned ON for recording")
+
+            # Start acquisition
+            self.bitalino.start_acquisition(channels)
+
+            samples_per_second = int(self.sampling_rate.get())
+            total_samples = duration * samples_per_second
+            samples_collected = 0
+            
+            # Use smaller chunks for more responsive updates
+            chunk_size = max(10, samples_per_second // 20)  # 20 updates per second
+
+            while self.recording and samples_collected < total_samples:
+                chunk_start = time.time()
+                
+                # Read data from device in smaller chunks
+                data = self.bitalino.read_data(chunk_size)
+                if data is not None and len(data) > 0:
+                    self.recording_data.extend(data)
+                    samples_collected += len(data)
+
+                    # Update progress (use thread-safe method)
+                    progress = (samples_collected / total_samples) * 100
+                    self.root.after(0, lambda p=progress: self.progress_var.set(p))
+
+                    # Add to visualization queue (non-blocking)
+                    try:
+                        self.data_queue.put(data, block=False)
+                    except queue.Full:
+                        # If queue is full, skip this update to prevent blocking
+                        pass
+
+                # Adaptive sleep to maintain consistent timing
+                chunk_time = time.time() - chunk_start
+                target_time = chunk_size / samples_per_second
+                sleep_time = max(0.01, target_time - chunk_time)  # Minimum 10ms sleep
+                time.sleep(sleep_time)
+
+        except Exception as e:
+            print(f"Recording error: {e}")
+        finally:
+            # Clean up
+            try:
+                self.bitalino.stop_acquisition()
+                self.bitalino.set_led(False)
+                print("LED turned OFF, recording stopped")
+            except Exception as e:
+                print(f"Cleanup error: {e}")
+            
+            self.recording = False
+
+            # Re-enable buttons (thread-safe)
+            self.root.after(0, self.recording_finished)
+
+    def recording_finished(self):
+        self.start_btn.config(state=tk.NORMAL)
+        self.stop_btn.config(state=tk.DISABLED)
+        self.export_btn.config(state=tk.NORMAL)
+        messagebox.showinfo("Recording Complete", f"Recording finished! Collected {len(self.recording_data)} samples.")
+
+    def stop_recording(self):
+        self.recording = False
+
+    def update_timer(self):
+        if self.recording:
+            elapsed = time.time() - self.start_time
+            duration = self.duration_var.get()
+
+            elapsed_str = f"{int(elapsed//60):02d}:{int(elapsed%60):02d}"
+            duration_str = f"{int(duration//60):02d}:{int(duration%60):02d}"
+
+            self.timer_label.config(text=f"{elapsed_str} / {duration_str}")
+
+            # Schedule next update
+            self.root.after(1000, self.update_timer)
+
+    def browse_directory(self):
+        directory = filedialog.askdirectory()
+        if directory:
+            self.export_dir.set(directory)
+
+    def export_data(self):
+        if not self.recording_data:
+            messagebox.showwarning("No Data", "No recording data to export!")
+            return
+
+        try:
+            export_format = self.export_format.get()
+            export_dir = self.export_dir.get()
+
+            # Create directory if it doesn't exist
+            os.makedirs(export_dir, exist_ok=True)
+
+            # Export data
+            files_created = self.data_manager.export_data(
+                data=self.recording_data,
+                notes=self.session_notes,
+                export_dir=export_dir,
+                export_format=export_format,
+                sampling_rate=int(self.sampling_rate.get()),
+                channels=self.channels_var.get()
+            )
+
+            messagebox.showinfo("Export Complete", f"Data exported successfully!\nFiles created: {', '.join(files_created)}")
+
+        except Exception as e:
+            messagebox.showerror("Export Error", f"Failed to export data: {str(e)}")
+
+    def open_web_interface(self):
+        webbrowser.open('http://localhost:5000')
+
+    def start_visualization_updates(self):
+        """Start the real-time visualization update loop"""
+        self.update_visualization()
+
+    def update_visualization(self):
+        """Update the real-time EEG visualization"""
+        try:
+            # Only update visualization if we're recording or have new data
+            has_new_data = False
+            
+            # Process all data in queue
+            while not self.data_queue.empty():
+                try:
+                    data = self.data_queue.get_nowait()
+                    if data is not None and len(data) > 0:
+                        has_new_data = True
+                        # Add to visualization buffer (only first channel for simplicity)
+                        if data.shape[1] > 0:
+                            self.viz_buffer.extend(data[:, 0])
+                        
+                        # Keep buffer size manageable
+                        if len(self.viz_buffer) > self.viz_buffer_size:
+                            self.viz_buffer = self.viz_buffer[-self.viz_buffer_size:]
+                except queue.Empty:
+                    break
+
+            # Only update plot if we have new data and are recording
+            if has_new_data and self.recording and len(self.viz_buffer) > 1:
+                # Create time axis
+                sampling_rate = int(self.sampling_rate.get())
+                time_axis = np.arange(len(self.viz_buffer)) / sampling_rate
+                
+                # Update plot data
+                self.line.set_data(time_axis, self.viz_buffer)
+                
+                # Auto-scale axes
+                self.ax.set_xlim(0, len(self.viz_buffer) / sampling_rate)
+                if len(self.viz_buffer) > 0:
+                    y_min, y_max = min(self.viz_buffer), max(self.viz_buffer)
+                    margin = (y_max - y_min) * 0.1 if y_max > y_min else 10
+                    self.ax.set_ylim(y_min - margin, y_max + margin)
+                
+                # Redraw canvas only when needed
+                self.canvas.draw_idle()
+        
+        except Exception as e:
+            print(f"Visualization update error: {e}")
+        
+        # Use slower update when not recording to reduce GUI interference
+        update_interval = 100 if self.recording else 500  # 100ms while recording, 500ms when idle
+        self.root.after(update_interval, self.update_visualization)
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = EEGRecorderApp(root)
+    root.mainloop()
