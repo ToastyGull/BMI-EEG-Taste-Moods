@@ -22,9 +22,11 @@ class BITalinoInterface:
     def __init__(self):
         self.device = None
         self.connected = False
+        self.is_acquiring = False
         self.sampling_rate = 1000
         self.channels = []
-        self.simulation_mode = bitalino is None
+        self.direct_serial_mode = False  # Fallback to direct serial if library fails
+        self.serial_port = None
 
     def connect(self, address, sampling_rate=1000, timeout_sec=6):
         """Connect to BITalino device
@@ -37,24 +39,43 @@ class BITalinoInterface:
             bool: True if connection successful
         """
         try:
-            if self.simulation_mode:
-                print(f"SIMULATION: Connecting to {address} at {sampling_rate}Hz")
-                self.connected = True
-                self.sampling_rate = sampling_rate
-                return True
-
-            # For real BITalino connection
             print(f"Attempting to connect to BITalino at {address} with {sampling_rate}Hz...")
             
-            # Build the device with timeout parameter
-            # The BITalino constructor itself can block, so pass timeout to it
+            # Try the BITalino library first
             try:
                 self.device = bitalino.BITalino(address, timeout=timeout_sec)
+                self.direct_serial_mode = False
             except Exception as e:
-                print(f"❌ Connection failed: {e}")
-                self.connected = False
-                self.device = None
-                return False
+                print(f"⚠️  BITalino library connection failed: {e}")
+                print(f"   Trying direct serial communication as fallback...")
+                
+                # Fallback to direct serial communication
+                try:
+                    import serial
+                    self.serial_port = serial.Serial(
+                        port=address,
+                        baudrate=115200,
+                        bytesize=8,
+                        parity=serial.PARITY_NONE,
+                        stopbits=1,
+                        timeout=1
+                    )
+                    time.sleep(2)  # Wait for device initialization
+                    self.serial_port.reset_input_buffer()
+                    self.serial_port.reset_output_buffer()
+                    
+                    # Send version command to test
+                    self.serial_port.write(b'\x07')
+                    time.sleep(0.1)
+                    response = self.serial_port.read(100)
+                    
+                    self.direct_serial_mode = True
+                    self.device = None  # No library device object
+                    print(f"✅ Direct serial connection established")
+                except Exception as e2:
+                    print(f"❌ Direct serial connection also failed: {e2}")
+                    self.connected = False
+                    return False
             # Connection is established on initialization; no explicit open required
             # Store sampling rate for use during start_acquisition
             self.connected = True
@@ -98,20 +119,31 @@ class BITalinoInterface:
             return False
 
     def disconnect(self):
-        """Disconnect from BITalino device"""
+        """Disconnect from device"""
         try:
-            if self.simulation_mode:
-                print("SIMULATION: Disconnecting from device")
+            if self.is_acquiring:
+                self.stop_acquisition()
+
+            if self.direct_serial_mode:
+                # Direct serial disconnect
+                if self.serial_port and self.serial_port.is_open:
+                    self.serial_port.close()
+                    self.serial_port = None
+                self.direct_serial_mode = False
                 self.connected = False
-                return
+                print("✅ Disconnected (direct serial)")
+                return True
 
-            if self.device and self.connected:
+            if hasattr(self, 'device') and self.device:
                 self.device.close()
-            self.connected = False
-            self.device = None
-
+                self.device = None
+                self.connected = False
+                print("✅ Disconnected")
+                return True
         except Exception as e:
-            print(f"Disconnection error: {e}")
+            print(f"Error disconnecting: {e}")
+            self.connected = False
+            return False
 
     def start_acquisition(self, channels):
         """Start data acquisition
@@ -124,24 +156,54 @@ class BITalinoInterface:
 
         self.channels = channels
 
-        if self.simulation_mode:
-            print(f"SIMULATION: Starting acquisition on channels {channels}")
-            return
-
-        # Start acquisition with sampling rate and channels (BITalino API)
-        self.device.start(self.sampling_rate, channels)
+        if self.direct_serial_mode:
+            # Direct serial mode
+            try:
+                self.serial_port.reset_input_buffer()
+                self.serial_port.reset_output_buffer()
+                
+                # Encode sampling rate
+                sr_code = {1000: 0, 100: 1, 10: 2, 1: 3}.get(self.sampling_rate, 0)
+                
+                # Build channel byte
+                channel_byte = 0
+                for ch in channels:
+                    if 0 <= ch <= 5:
+                        channel_byte |= (1 << ch)
+                
+                # Send start command
+                start_byte = 0x01 | (sr_code << 4) | channel_byte
+                self.serial_port.write(bytes([start_byte]))
+                time.sleep(0.5)
+                print(f"📊 Acquisition started (direct serial)")
+            except Exception as e:
+                print(f"Failed to start acquisition: {e}")
+                raise
+        else:
+            # Start acquisition with sampling rate and channels (BITalino API)
+            self.device.start(self.sampling_rate, channels)
 
     def stop_acquisition(self):
         """Stop data acquisition"""
-        if not self.connected:
+        if self.direct_serial_mode:
+            # Direct serial stop command
+            try:
+                self.serial_port.write(bytes([0x00]))
+                self.is_acquiring = False
+                print("✅ Stopped acquisition (direct serial)")
+            except Exception as e:
+                print(f"Error stopping acquisition: {e}")
+                self.is_acquiring = False
             return
 
-        if self.simulation_mode:
-            print("SIMULATION: Stopping acquisition")
-            return
-
-        if self.device:
-            self.device.stop()
+        try:
+            if hasattr(self, 'device') and self.device and self.is_acquiring:
+                self.device.stop()
+                self.is_acquiring = False
+                print("✅ Stopped acquisition")
+        except Exception as e:
+            print(f"Error stopping acquisition: {e}")
+            self.is_acquiring = False
 
     def read_data(self, num_samples):
         """Read data samples from device
@@ -155,8 +217,68 @@ class BITalinoInterface:
         if not self.connected:
             return None
 
-        if self.simulation_mode:
-            return self._generate_simulated_eeg(num_samples)
+        if self.direct_serial_mode:
+            # Direct serial data reading with BITalino frame parsing
+            try:
+                # BITalino frame format (for digital channels + analog channels):
+                # Frame size varies: 1 byte (seq+digital) + 2 bytes per analog channel
+                num_channels = len(self.channels)
+                bytes_per_frame = 1 + (num_channels * 2)  # 1 header + 2 bytes per channel
+                bytes_expected = num_samples * bytes_per_frame
+                
+                # Read data from serial
+                data_bytes = self.serial_port.read(bytes_expected)
+                
+                # Debug: Log data reception
+                if len(data_bytes) == 0:
+                    print(f"❌ ERROR: No data received from device!")
+                    return None
+                
+                if len(data_bytes) < bytes_per_frame:
+                    print(f"⚠️ WARNING: Insufficient data ({len(data_bytes)} bytes, need {bytes_per_frame})")
+                    return None
+                
+                # Parse frames
+                samples = []
+                i = 0
+                frames_parsed = 0
+                
+                while i + bytes_per_frame <= len(data_bytes):
+                    try:
+                        # Parse one frame
+                        frame_data = []
+                        # Skip sequence number byte (first 4 bits) and digital IO (last 4 bits)
+                        i += 1
+                        
+                        # Read analog channels (10-bit values, 2 bytes each)
+                        for ch in range(num_channels):
+                            if i + 1 < len(data_bytes):
+                                # Combine two bytes into 10-bit value
+                                high_byte = data_bytes[i]
+                                low_byte = data_bytes[i + 1]
+                                value = ((high_byte << 8) | low_byte) & 0x3FF  # 10-bit value
+                                frame_data.append(value)
+                                i += 2
+                            else:
+                                break
+                        
+                        if len(frame_data) == num_channels:
+                            samples.append(frame_data)
+                            frames_parsed += 1
+                    except Exception as parse_error:
+                        print(f"Frame parse error: {parse_error}")
+                        i += 1  # Skip corrupted frame
+                
+                if samples:
+                    print(f"✅ Parsed {frames_parsed} real data frames from device")
+                    return np.array(samples, dtype=float)
+                else:
+                    print(f"❌ ERROR: Failed to parse any valid frames from {len(data_bytes)} bytes")
+                    return None
+                
+            except Exception as e:
+                print(f"Data read error (direct serial): {e}")
+                return None
 
         try:
             data = self.device.read(num_samples)
@@ -166,45 +288,14 @@ class BITalinoInterface:
             return None
 
     def set_led(self, on):
-        """Control onboard LED
+        """Control onboard LED (disabled - not supported on this device)
 
         Args:
             on: True to turn LED on, False to turn off
         """
-        if not self.connected:
-            return
-
-        if self.simulation_mode:
-            print(f"SIMULATION: LED {'ON' if on else 'OFF'}")
-            return
-
-        try:
-            # BITalino LED control via trigger
-            # Standard BITalino (r)evolution LED control
-            if hasattr(self.device, 'trigger'):
-                # LED is controlled by digital output - try different positions
-                # Method 1: D3 (most common for LED)
-                trigger_state = [0, 0, 0, 1 if on else 0]
-                self.device.trigger(trigger_state)
-                print(f"🔴 LED {'ON' if on else 'OFF'} - D3 trigger method")
-            else:
-                print("❌ LED control not available - no trigger method")
-        except Exception as e:
-            print(f"⚠️  LED control error with D3: {e}")
-            # Try alternative positions
-            try:
-                # Method 2: Try D2 (some devices use this)
-                trigger_state = [0, 0, 1 if on else 0, 0]
-                self.device.trigger(trigger_state)
-                print(f"🔴 LED {'ON' if on else 'OFF'} - D2 trigger method")
-            except Exception as e2:
-                try:
-                    # Method 3: Try D1
-                    trigger_state = [0, 1 if on else 0, 0, 0]
-                    self.device.trigger(trigger_state)
-                    print(f"🔴 LED {'ON' if on else 'OFF'} - D1 trigger method")
-                except Exception as e3:
-                    print(f"❌ All LED control methods failed: D3({e}), D2({e2}), D1({e3})")
+        # LED control is not functional on this BITalino model
+        # Method disabled to reduce console clutter
+        pass
 
     def set_battery_threshold(self, threshold):
         """Set battery threshold
@@ -212,7 +303,11 @@ class BITalinoInterface:
         Args:
             threshold: Battery threshold (0-100)
         """
-        if not self.connected or self.simulation_mode:
+        if not self.connected:
+            return
+
+        if self.direct_serial_mode:
+            # Battery control not supported in direct serial mode
             return
 
         try:
@@ -220,38 +315,7 @@ class BITalinoInterface:
         except Exception as e:
             print(f"Battery threshold error: {e}")
 
-    def _generate_simulated_eeg(self, num_samples):
-        """Generate realistic EEG simulation data
 
-        Args:
-            num_samples: Number of samples to generate
-
-        Returns:
-            numpy.ndarray: Simulated EEG data
-        """
-        t = np.linspace(0, num_samples/self.sampling_rate, num_samples)
-        num_channels = len(self.channels)
-
-        # Generate multi-channel EEG-like signals
-        data = np.zeros((num_samples, num_channels))
-
-        for i in range(num_channels):
-            # Create realistic EEG with multiple frequency components
-            alpha = 50 * np.sin(2 * np.pi * 10 * t + i * np.pi/4)  # 10 Hz alpha
-            beta = 25 * np.sin(2 * np.pi * 20 * t + i * np.pi/3)   # 20 Hz beta  
-            theta = 30 * np.sin(2 * np.pi * 6 * t + i * np.pi/6)   # 6 Hz theta
-            noise = 10 * np.random.randn(num_samples)               # Background noise
-
-            # Add occasional artifacts
-            if np.random.random() < 0.05:  # 5% chance of artifact
-                artifact_start = np.random.randint(0, max(1, num_samples-50))
-                artifact = 200 * np.exp(-np.arange(50)/10)
-                if artifact_start + 50 < num_samples:
-                    noise[artifact_start:artifact_start+50] += artifact
-
-            data[:, i] = alpha + beta + theta + noise
-
-        return data
 
     def _process_raw_data(self, raw_data):
         """Process raw data from BITalino
@@ -286,9 +350,9 @@ class BITalinoInterface:
         if not self.connected:
             return None
 
-        if self.simulation_mode:
+        if self.direct_serial_mode:
             return {
-                'version': 'Simulation Mode v1.0',
+                'version': 'Direct Serial Mode',
                 'sampling_rate': self.sampling_rate,
                 'channels': self.channels,
                 'connected': True
@@ -307,33 +371,10 @@ class BITalinoInterface:
 
 # Test the interface if run directly
 if __name__ == "__main__":
-    interface = BITalinoInterface()
-    
     print("🔗 BITalino Interface Test")
     print("=" * 50)
-    
-    if interface.simulation_mode:
-        print("⚠️  Running in SIMULATION mode")
-        print("   To connect to real device:")
-        print("   1. Make sure BITalino library is installed")
-        print("   2. Power on your BITalino device")
-        print("   3. Use correct device address:")
-        print("      - macOS: /dev/tty.BITalino-XX-XX-DevB")
-        print("      - MAC address: XX:XX:XX:XX:XX:XX")
-        
-        # Still test simulation for development
-        if interface.connect("SIMULATION", 1000):
-            print("\n✅ Simulation test successful")
-            interface.set_led(True)
-            time.sleep(0.5)
-            interface.set_led(False)
-            interface.disconnect()
-    else:
-        print("🚀 BITalino library is loaded - ready for real device!")
-        print("   To test with your device, run:")
-        print("   python -c \"")
-        print("   from bitalino_interface import BITalinoInterface")
-        print("   interface = BITalinoInterface()")
-        print("   interface.connect('/dev/tty.BITalino-XX-XX-DevB', 1000)")
-        print("   \"")
-        print("\n   Replace XX-XX with your device's ID")
+    print("🚀 Direct serial communication enabled")
+    print("To test with your device:")
+    print("  interface = BITalinoInterface()")
+    print("  interface.connect('/dev/tty.BITalino-XX-XX', 1000)")
+    print("Replace XX-XX with your device's ID")

@@ -17,7 +17,7 @@ import webbrowser
 import os
 import json
 
-from bitalino_interface import BITalinoInterface
+from unified_bitalino_interface import UnifiedBITalinoInterface
 from data_manager import DataManager
 from web_server import WebServer
 
@@ -28,7 +28,7 @@ class EEGRecorderApp:
         self.root.geometry("1200x800")
 
         # Initialize components
-        self.bitalino = BITalinoInterface()
+        self.bitalino = UnifiedBITalinoInterface()
         self.data_manager = DataManager()
         self.web_server = WebServer()
 
@@ -128,7 +128,11 @@ class EEGRecorderApp:
 
         # Status
         self.status_label = ttk.Label(conn_frame, text="Status: Disconnected", font=("Arial", 12))
-        self.status_label.pack(pady=10)
+        self.status_label.pack(pady=5)
+        
+        # Connection mode status
+        self.mode_label = ttk.Label(conn_frame, text="", font=("Arial", 10), foreground="blue")
+        self.mode_label.pack(pady=5)
 
     def setup_recording_tab(self, notebook):
         rec_frame = ttk.Frame(notebook)
@@ -290,10 +294,30 @@ class EEGRecorderApp:
             # Try serial port first (macOS), then MAC address
             if self.bitalino.connect(serial_port if serial_port.startswith('/dev/') else mac_addr, sampling_rate):
                 self.status_label.config(text="Status: Connected", foreground="green")
+                
+                # Show connection mode
+                if hasattr(self.bitalino, 'mode') and self.bitalino.mode:
+                    if self.bitalino.mode == "direct_serial":
+                        self.mode_label.config(text="Mode: Direct Serial Communication", foreground="green")
+                    elif self.bitalino.mode == "opensignals":
+                        self.mode_label.config(text="Mode: OpenSignals Integration", foreground="blue")
+                        messagebox.showinfo("OpenSignals Required", 
+                                          "Connected via OpenSignals!\n\n"
+                                          "Please:\n"
+                                          "1. Open OpenSignals app\n"
+                                          "2. Connect to your BITalino\n"
+                                          "3. Set sampling rate to " + str(sampling_rate) + " Hz\n"
+                                          "4. Start recording in OpenSignals\n"
+                                          "5. Then start recording here")
+                else:
+                    self.mode_label.config(text="")
+                
                 self.connect_btn.config(state=tk.DISABLED)
                 self.disconnect_btn.config(state=tk.NORMAL)
                 self.start_btn.config(state=tk.NORMAL)
-                messagebox.showinfo("Success", "Connected to BITalino device!")
+                
+                if not hasattr(self.bitalino, 'mode') or self.bitalino.mode != "opensignals":
+                    messagebox.showinfo("Success", "Connected to BITalino device!")
             else:
                 raise Exception("Connection failed")
 
@@ -303,6 +327,7 @@ class EEGRecorderApp:
     def disconnect_device(self):
         self.bitalino.disconnect()
         self.status_label.config(text="Status: Disconnected", foreground="red")
+        self.mode_label.config(text="")
         self.connect_btn.config(state=tk.NORMAL)
         self.disconnect_btn.config(state=tk.DISABLED)
         self.start_btn.config(state=tk.DISABLED)
@@ -339,12 +364,9 @@ class EEGRecorderApp:
     def recording_worker(self, channels, duration):
         """Background thread for data acquisition"""
         try:
-            # Turn on LED to indicate recording
-            self.bitalino.set_led(True)
-            print("LED turned ON for recording")
-
             # Start acquisition
             self.bitalino.start_acquisition(channels)
+            print("Started data acquisition")
 
             samples_per_second = int(self.sampling_rate.get())
             total_samples = duration * samples_per_second
@@ -385,8 +407,7 @@ class EEGRecorderApp:
             # Clean up
             try:
                 self.bitalino.stop_acquisition()
-                self.bitalino.set_led(False)
-                print("LED turned OFF, recording stopped")
+                print("Recording stopped")
             except Exception as e:
                 print(f"Cleanup error: {e}")
             
@@ -405,7 +426,7 @@ class EEGRecorderApp:
         self.recording = False
 
     def update_timer(self):
-        if self.recording:
+        if self.recording and self.start_time:
             elapsed = time.time() - self.start_time
             duration = self.duration_var.get()
 
@@ -414,8 +435,9 @@ class EEGRecorderApp:
 
             self.timer_label.config(text=f"{elapsed_str} / {duration_str}")
 
-            # Schedule next update
-            self.root.after(1000, self.update_timer)
+            # Schedule next update if still recording
+            if self.recording:
+                self.root.after(100, self.update_timer)  # Update every 100ms for smoother display
 
     def browse_directory(self):
         directory = filedialog.askdirectory()
