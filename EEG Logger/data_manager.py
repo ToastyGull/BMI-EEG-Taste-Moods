@@ -32,7 +32,7 @@ class DataManager:
     def __init__(self):
         self.session_counter = 0
 
-    def export_data(self, data, notes, export_dir, export_format, sampling_rate, channels):
+    def export_data(self, data, notes, export_dir, export_format, sampling_rate, channels, session_name=None):
         """Export EEG data in specified format(s)
 
         Args:
@@ -42,6 +42,7 @@ class DataManager:
             export_format: Format to export ("CSV", "HDF5 (.h5)", "EDF", "All Formats")
             sampling_rate: Sampling rate in Hz
             channels: Channel configuration string
+            session_name: Custom name for the recording session (optional)
 
         Returns:
             list: List of created file paths

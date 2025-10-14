@@ -170,22 +170,29 @@ class EEGRecorderApp:
         export_frame = ttk.LabelFrame(data_frame, text="Export Settings", padding=20)
         export_frame.pack(fill=tk.X, padx=20, pady=10)
 
-        ttk.Label(export_frame, text="Export Format:").grid(row=0, column=0, sticky=tk.W)
+        # Session name
+        ttk.Label(export_frame, text="Session Name:").grid(row=0, column=0, sticky=tk.W)
+        self.session_name = tk.StringVar(value="EEG_Recording")
+        session_entry = ttk.Entry(export_frame, textvariable=self.session_name, width=30)
+        session_entry.grid(row=0, column=1, padx=10, sticky=tk.W)
+        ttk.Label(export_frame, text="(custom name for this recording)").grid(row=0, column=2, sticky=tk.W)
+
+        ttk.Label(export_frame, text="Export Format:").grid(row=1, column=0, sticky=tk.W)
         self.export_format = ttk.Combobox(export_frame, values=["CSV", "HDF5 (.h5)", "EDF", "All Formats"], state="readonly")
         self.export_format.set("All Formats")
-        self.export_format.grid(row=0, column=1, padx=10, sticky=tk.W)
+        self.export_format.grid(row=1, column=1, padx=10, sticky=tk.W)
 
-        ttk.Label(export_frame, text="Export Directory:").grid(row=1, column=0, sticky=tk.W)
+        ttk.Label(export_frame, text="Export Directory:").grid(row=2, column=0, sticky=tk.W)
         self.export_dir = tk.StringVar(value=os.path.expanduser("~/Documents/EEG_Recordings"))
         dir_entry = ttk.Entry(export_frame, textvariable=self.export_dir, width=40)
-        dir_entry.grid(row=1, column=1, padx=10, sticky=tk.W)
+        dir_entry.grid(row=2, column=1, padx=10, sticky=tk.W)
 
         browse_btn = ttk.Button(export_frame, text="Browse", command=self.browse_directory)
-        browse_btn.grid(row=1, column=2, padx=5)
+        browse_btn.grid(row=2, column=2, padx=5)
 
         # Export button
         export_btn = ttk.Button(export_frame, text="Export Last Recording", command=self.export_data, state=tk.DISABLED)
-        export_btn.grid(row=2, column=0, columnspan=3, pady=20)
+        export_btn.grid(row=3, column=0, columnspan=3, pady=20)
         self.export_btn = export_btn
 
     def setup_web_tab(self, notebook):
