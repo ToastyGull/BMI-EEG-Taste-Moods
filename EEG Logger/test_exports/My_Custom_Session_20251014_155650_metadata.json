@@ -1,9 +1,0 @@
-{
-  "timestamp": "20251014_155650",
-  "sampling_rate": 1000,
-  "channels": "0,1",
-  "duration_seconds": 0.1,
-  "num_samples": 100,
-  "notes": "Test with custom name",
-  "export_format": "CSV"
-}
