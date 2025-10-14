@@ -16,6 +16,8 @@ class WebServer:
         self.host = host
         self.port = port
         self.bitalino_interface = None  # Will be set by main app
+        self.server_thread = None
+        self.running = False
         self.setup_routes()
 
     def setup_routes(self):
@@ -140,10 +142,38 @@ class WebServer:
         """
 
     def start(self):
+        """Start web server in background thread"""
+        if self.running:
+            return False
+        
         try:
-            self.app.run(host=self.host, port=self.port, debug=False)
+            self.running = True
+            self.server_thread = threading.Thread(target=self._run_server, daemon=True)
+            self.server_thread.start()
+            return True
+        except Exception as e:
+            print(f"Web server start error: {e}")
+            self.running = False
+            return False
+
+    def stop(self):
+        """Stop web server"""
+        self.running = False
+        # Note: Flask development server doesn't have a clean shutdown method
+        # In production, you'd use a proper WSGI server like Gunicorn
+
+    def is_running(self):
+        """Check if web server is running"""
+        return self.running and self.server_thread and self.server_thread.is_alive()
+
+    def _run_server(self):
+        """Internal method to run the Flask server"""
+        try:
+            self.app.run(host=self.host, port=self.port, debug=False, use_reloader=False)
         except Exception as e:
             print(f"Web server error: {e}")
+        finally:
+            self.running = False
 
 if __name__ == "__main__":
     server = WebServer()

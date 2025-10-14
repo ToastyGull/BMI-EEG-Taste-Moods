@@ -8,8 +8,12 @@ import numpy as np
 import time
 try:
     import bitalino
-except ImportError:
-    print("Warning: BITalino library not installed. Using simulation mode.")
+    print("BITalino library loaded successfully!")
+except ImportError as e:
+    print(f"Warning: BITalino library not installed ({e}). Using simulation mode.")
+    bitalino = None
+except Exception as e:
+    print(f"Warning: BITalino library error ({e}). Using simulation mode.")
     bitalino = None
 
 class BITalinoInterface:
@@ -22,7 +26,7 @@ class BITalinoInterface:
         self.channels = []
         self.simulation_mode = bitalino is None
 
-    def connect(self, address, sampling_rate=1000):
+    def connect(self, address, sampling_rate=1000, timeout_sec=6):
         """Connect to BITalino device
 
         Args:
@@ -39,19 +43,57 @@ class BITalinoInterface:
                 self.sampling_rate = sampling_rate
                 return True
 
-            self.device = bitalino.BITalino()
-            self.device.open(address, sampling_rate)
+            # For real BITalino connection
+            print(f"Attempting to connect to BITalino at {address} with {sampling_rate}Hz...")
+            
+            # Build the device with timeout parameter
+            # The BITalino constructor itself can block, so pass timeout to it
+            try:
+                self.device = bitalino.BITalino(address, timeout=timeout_sec)
+            except Exception as e:
+                print(f"❌ Connection failed: {e}")
+                self.connected = False
+                self.device = None
+                return False
+            # Connection is established on initialization; no explicit open required
+            # Store sampling rate for use during start_acquisition
             self.connected = True
             self.sampling_rate = sampling_rate
 
             # Test connection by getting version
-            version = self.device.version()
-            print(f"Connected to BITalino version: {version}")
+            try:
+                # Perform a quick version check in a short-lived thread to avoid hanging
+                import threading
+                ver_holder = {"v": None, "err": None}
+
+                def _get_ver():
+                    try:
+                        ver_holder["v"] = self.device.version()
+                    except Exception as e:
+                        ver_holder["err"] = e
+
+                vt = threading.Thread(target=_get_ver, daemon=True)
+                vt.start()
+                vt.join(timeout=2)
+                if vt.is_alive():
+                    print("✅ Connected to BITalino (version check timed out)")
+                elif ver_holder["err"] is not None:
+                    print(f"✅ Connected to BITalino (version read error: {ver_holder['err']})")
+                else:
+                    print(f"✅ Connected to BITalino version: {ver_holder['v']}")
+            except Exception as _:
+                print("✅ Connected to BITalino (version check not available)")
 
             return True
 
         except Exception as e:
-            print(f"Connection failed: {e}")
+            print(f"❌ Connection failed: {e}")
+            print(f"   Address: {address}")
+            print(f"   Sampling rate: {sampling_rate}")
+            print("   Make sure:")
+            print("   1. BITalino device is powered on")
+            print("   2. Device address is correct")
+            print("   3. Device is not connected to other software")
             self.connected = False
             return False
 
@@ -86,7 +128,8 @@ class BITalinoInterface:
             print(f"SIMULATION: Starting acquisition on channels {channels}")
             return
 
-        self.device.start(channels)
+        # Start acquisition with sampling rate and channels (BITalino API)
+        self.device.start(self.sampling_rate, channels)
 
     def stop_acquisition(self):
         """Stop data acquisition"""
@@ -137,26 +180,31 @@ class BITalinoInterface:
 
         try:
             # BITalino LED control via trigger
-            # For BITalino (r)evolution, use single boolean value or array
+            # Standard BITalino (r)evolution LED control
             if hasattr(self.device, 'trigger'):
-                # Method 1: Try with array format [D0, D1, D2, D3]
-                # LED is typically controlled by D3 (fourth digital output)
+                # LED is controlled by digital output - try different positions
+                # Method 1: D3 (most common for LED)
                 trigger_state = [0, 0, 0, 1 if on else 0]
                 self.device.trigger(trigger_state)
-                print(f"LED {'ON' if on else 'OFF'} - trigger method")
+                print(f"🔴 LED {'ON' if on else 'OFF'} - D3 trigger method")
             else:
-                # Alternative method if trigger is not available
-                print(f"LED control not available on this device")
+                print("❌ LED control not available - no trigger method")
         except Exception as e:
-            print(f"LED control error: {e}")
-            # Try alternative LED control method
+            print(f"⚠️  LED control error with D3: {e}")
+            # Try alternative positions
             try:
-                # Some BITalino versions use direct PWM or state commands
-                if hasattr(self.device, 'pwm'):
-                    self.device.pwm(255 if on else 0)  # Full brightness or off
-                    print(f"LED {'ON' if on else 'OFF'} - PWM method")
+                # Method 2: Try D2 (some devices use this)
+                trigger_state = [0, 0, 1 if on else 0, 0]
+                self.device.trigger(trigger_state)
+                print(f"🔴 LED {'ON' if on else 'OFF'} - D2 trigger method")
             except Exception as e2:
-                print(f"Alternative LED control also failed: {e2}")
+                try:
+                    # Method 3: Try D1
+                    trigger_state = [0, 1 if on else 0, 0, 0]
+                    self.device.trigger(trigger_state)
+                    print(f"🔴 LED {'ON' if on else 'OFF'} - D1 trigger method")
+                except Exception as e3:
+                    print(f"❌ All LED control methods failed: D3({e}), D2({e2}), D1({e3})")
 
     def set_battery_threshold(self, threshold):
         """Set battery threshold
@@ -260,23 +308,32 @@ class BITalinoInterface:
 # Test the interface if run directly
 if __name__ == "__main__":
     interface = BITalinoInterface()
-
-    # Test connection
-    if interface.connect("SIMULATION", 1000):
-        print("Connection test successful")
-
-        # Test LED control
-        interface.set_led(True)
-        time.sleep(1)
-        interface.set_led(False)
-
-        # Test data acquisition
-        interface.start_acquisition([0, 1])
-        data = interface.read_data(100)
-        print(f"Generated data shape: {data.shape}")
-        interface.stop_acquisition()
-
-        # Disconnect
-        interface.disconnect()
+    
+    print("🔗 BITalino Interface Test")
+    print("=" * 50)
+    
+    if interface.simulation_mode:
+        print("⚠️  Running in SIMULATION mode")
+        print("   To connect to real device:")
+        print("   1. Make sure BITalino library is installed")
+        print("   2. Power on your BITalino device")
+        print("   3. Use correct device address:")
+        print("      - macOS: /dev/tty.BITalino-XX-XX-DevB")
+        print("      - MAC address: XX:XX:XX:XX:XX:XX")
+        
+        # Still test simulation for development
+        if interface.connect("SIMULATION", 1000):
+            print("\n✅ Simulation test successful")
+            interface.set_led(True)
+            time.sleep(0.5)
+            interface.set_led(False)
+            interface.disconnect()
     else:
-        print("Connection test failed")
+        print("🚀 BITalino library is loaded - ready for real device!")
+        print("   To test with your device, run:")
+        print("   python -c \"")
+        print("   from bitalino_interface import BITalinoInterface")
+        print("   interface = BITalinoInterface()")
+        print("   interface.connect('/dev/tty.BITalino-XX-XX-DevB', 1000)")
+        print("   \"")
+        print("\n   Replace XX-XX with your device's ID")

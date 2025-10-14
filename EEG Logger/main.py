@@ -15,6 +15,7 @@ from matplotlib.animation import FuncAnimation
 import queue
 import webbrowser
 import os
+import json
 
 from bitalino_interface import BITalinoInterface
 from data_manager import DataManager
@@ -37,6 +38,10 @@ class EEGRecorderApp:
         self.data_queue = queue.Queue(maxsize=100)  # Limit queue size to prevent memory issues
         self.recording_data = []
         self.session_notes = ""
+        
+        # Profile management
+        self.profiles_file = os.path.expanduser("~/Documents/EEG_Recordings/device_profiles.json")
+        self.load_profiles()
 
         # Setup GUI
         self.setup_gui()
@@ -44,9 +49,7 @@ class EEGRecorderApp:
         # Connect web server to BITalino interface
         self.web_server.bitalino_interface = self.bitalino
 
-        # Start web server in background
-        self.web_server_thread = threading.Thread(target=self.web_server.start, daemon=True)
-        self.web_server_thread.start()
+        # Don't auto-start web server - let user control it
 
     def setup_gui(self):
         # Create main notebook for tabs
@@ -91,6 +94,27 @@ class EEGRecorderApp:
         self.sampling_rate = ttk.Combobox(conn_settings, values=[10, 100, 1000], state="readonly")
         self.sampling_rate.set(1000)
         self.sampling_rate.grid(row=2, column=1, padx=5, sticky=tk.W)
+
+        # Profile management
+        profile_frame = ttk.LabelFrame(conn_frame, text="Device Profiles", padding=20)
+        profile_frame.pack(fill=tk.X, padx=20, pady=10)
+
+        ttk.Label(profile_frame, text="Saved Profiles:").grid(row=0, column=0, sticky=tk.W)
+        self.profile_combo = ttk.Combobox(profile_frame, values=list(self.profiles.keys()) if hasattr(self, 'profiles') else [], state="readonly")
+        self.profile_combo.grid(row=0, column=1, padx=5, sticky=tk.W)
+        self.profile_combo.bind('<<ComboboxSelected>>', self.load_selected_profile)
+
+        profile_buttons = ttk.Frame(profile_frame)
+        profile_buttons.grid(row=0, column=2, padx=10)
+
+        ttk.Button(profile_buttons, text="Load", command=self.load_selected_profile).pack(side=tk.LEFT, padx=2)
+        ttk.Button(profile_buttons, text="Save", command=self.save_current_profile).pack(side=tk.LEFT, padx=2)
+        ttk.Button(profile_buttons, text="Delete", command=self.delete_selected_profile).pack(side=tk.LEFT, padx=2)
+
+        # Profile name for saving
+        ttk.Label(profile_frame, text="Profile Name:").grid(row=1, column=0, sticky=tk.W)
+        self.profile_name = tk.StringVar()
+        ttk.Entry(profile_frame, textvariable=self.profile_name, width=20).grid(row=1, column=1, padx=5, sticky=tk.W)
 
         # Connection buttons
         button_frame = ttk.Frame(conn_settings)
@@ -199,22 +223,44 @@ class EEGRecorderApp:
         web_frame = ttk.Frame(notebook)
         notebook.add(web_frame, text="Web Interface")
 
-        ttk.Label(web_frame, text="Local Web Interface", font=("Arial", 16, "bold")).pack(pady=20)
+        ttk.Label(web_frame, text="Local Web Interface Control", font=("Arial", 16, "bold")).pack(pady=20)
 
-        info_text = """
-        The web interface is now running locally on your machine.
-        You can access it through your web browser at:
+        # Web server controls
+        controls_frame = ttk.LabelFrame(web_frame, text="Web Server Controls", padding=20)
+        controls_frame.pack(fill=tk.X, padx=20, pady=10)
 
-        http://localhost:5000
+        # Status
+        self.web_status_label = ttk.Label(controls_frame, text="Status: Stopped", font=("Arial", 12))
+        self.web_status_label.pack(pady=10)
 
-        This provides the same functionality as the desktop application
-        but can be accessed from any device on your local network.
-        """
+        # Control buttons
+        button_frame = ttk.Frame(controls_frame)
+        button_frame.pack(pady=10)
 
-        ttk.Label(web_frame, text=info_text, justify=tk.CENTER).pack(pady=20)
+        self.start_web_btn = ttk.Button(button_frame, text="Start Web Server", command=self.start_web_server)
+        self.start_web_btn.pack(side=tk.LEFT, padx=5)
 
-        web_btn = ttk.Button(web_frame, text="Open Web Interface", command=self.open_web_interface)
-        web_btn.pack(pady=10)
+        self.stop_web_btn = ttk.Button(button_frame, text="Stop Web Server", command=self.stop_web_server, state=tk.DISABLED)
+        self.stop_web_btn.pack(side=tk.LEFT, padx=5)
+
+        self.open_web_btn = ttk.Button(button_frame, text="Open in Browser", command=self.open_web_interface, state=tk.DISABLED)
+        self.open_web_btn.pack(side=tk.LEFT, padx=5)
+
+        # Info
+        info_frame = ttk.LabelFrame(web_frame, text="Information", padding=20)
+        info_frame.pack(fill=tk.X, padx=20, pady=10)
+
+        info_text = """Web Server Features:
+• Access EEG recorder from any device on your network
+• Start/stop recording remotely
+• Control BITalino LED
+• Same functionality as desktop app
+• Runs on http://localhost:5000"""
+
+        ttk.Label(info_frame, text=info_text, justify=tk.LEFT).pack(pady=10)
+
+        # Update status periodically
+        self.update_web_status()
 
     def setup_visualization(self, parent):
         self.fig, self.ax = plt.subplots(figsize=(10, 4))
@@ -395,7 +441,8 @@ class EEGRecorderApp:
                 export_dir=export_dir,
                 export_format=export_format,
                 sampling_rate=int(self.sampling_rate.get()),
-                channels=self.channels_var.get()
+                channels=self.channels_var.get(),
+                session_name=self.session_name.get()
             )
 
             messagebox.showinfo("Export Complete", f"Data exported successfully!\nFiles created: {', '.join(files_created)}")
@@ -403,8 +450,128 @@ class EEGRecorderApp:
         except Exception as e:
             messagebox.showerror("Export Error", f"Failed to export data: {str(e)}")
 
+    def start_web_server(self):
+        """Start the web server"""
+        try:
+            if self.web_server.start():
+                self.start_web_btn.config(state=tk.DISABLED)
+                self.stop_web_btn.config(state=tk.NORMAL)
+                self.open_web_btn.config(state=tk.NORMAL)
+                messagebox.showinfo("Web Server", "Web server started successfully!\nAccess at: http://localhost:5000")
+            else:
+                messagebox.showerror("Web Server", "Failed to start web server. Port may be in use.")
+        except Exception as e:
+            messagebox.showerror("Web Server Error", f"Failed to start web server: {str(e)}")
+
+    def stop_web_server(self):
+        """Stop the web server"""
+        try:
+            self.web_server.stop()
+            self.start_web_btn.config(state=tk.NORMAL)
+            self.stop_web_btn.config(state=tk.DISABLED)
+            self.open_web_btn.config(state=tk.DISABLED)
+            messagebox.showinfo("Web Server", "Web server stopped.")
+        except Exception as e:
+            messagebox.showerror("Web Server Error", f"Failed to stop web server: {str(e)}")
+
+    def update_web_status(self):
+        """Update web server status display"""
+        if self.web_server.is_running():
+            self.web_status_label.config(text="Status: Running on http://localhost:5000", foreground="green")
+        else:
+            self.web_status_label.config(text="Status: Stopped", foreground="red")
+        
+        # Schedule next update
+        self.root.after(2000, self.update_web_status)
+
     def open_web_interface(self):
         webbrowser.open('http://localhost:5000')
+
+    def load_profiles(self):
+        """Load device profiles from file"""
+        self.profiles = {}
+        try:
+            if os.path.exists(self.profiles_file):
+                with open(self.profiles_file, 'r') as f:
+                    self.profiles = json.load(f)
+        except Exception as e:
+            print(f"Error loading profiles: {e}")
+            self.profiles = {}
+
+    def save_profiles(self):
+        """Save device profiles to file"""
+        try:
+            os.makedirs(os.path.dirname(self.profiles_file), exist_ok=True)
+            with open(self.profiles_file, 'w') as f:
+                json.dump(self.profiles, f, indent=2)
+        except Exception as e:
+            print(f"Error saving profiles: {e}")
+
+    def save_current_profile(self):
+        """Save current device settings as a profile"""
+        profile_name = self.profile_name.get().strip()
+        if not profile_name:
+            messagebox.showwarning("Profile Name", "Please enter a profile name.")
+            return
+
+        # Collect current settings
+        profile_data = {
+            'mac_address': self.mac_entry.get(),
+            'serial_port': self.serial_entry.get(),
+            'sampling_rate': self.sampling_rate.get(),
+            'channels': self.channels_var.get(),
+            'export_format': self.export_format.get(),
+            'export_dir': self.export_dir.get()
+        }
+
+        self.profiles[profile_name] = profile_data
+        self.save_profiles()
+        
+        # Update combo box
+        self.profile_combo['values'] = list(self.profiles.keys())
+        self.profile_combo.set(profile_name)
+        
+        messagebox.showinfo("Profile Saved", f"Profile '{profile_name}' saved successfully!")
+
+    def load_selected_profile(self, event=None):
+        """Load the selected profile"""
+        profile_name = self.profile_combo.get()
+        if profile_name and profile_name in self.profiles:
+            profile_data = self.profiles[profile_name]
+            
+            # Load settings
+            self.mac_entry.delete(0, tk.END)
+            self.mac_entry.insert(0, profile_data.get('mac_address', ''))
+            
+            self.serial_entry.delete(0, tk.END)
+            self.serial_entry.insert(0, profile_data.get('serial_port', ''))
+            
+            self.sampling_rate.set(profile_data.get('sampling_rate', 1000))
+            self.channels_var.set(profile_data.get('channels', '0,1'))
+            self.export_format.set(profile_data.get('export_format', 'All Formats'))
+            self.export_dir.set(profile_data.get('export_dir', os.path.expanduser("~/Documents/EEG_Recordings")))
+            
+            self.profile_name.set(profile_name)
+            messagebox.showinfo("Profile Loaded", f"Profile '{profile_name}' loaded successfully!")
+
+    def delete_selected_profile(self):
+        """Delete the selected profile"""
+        profile_name = self.profile_combo.get()
+        if not profile_name:
+            messagebox.showwarning("No Profile", "Please select a profile to delete.")
+            return
+
+        if profile_name in self.profiles:
+            if messagebox.askyesno("Delete Profile", f"Are you sure you want to delete profile '{profile_name}'?"):
+                del self.profiles[profile_name]
+                self.save_profiles()
+                
+                # Update combo box
+                self.profile_combo['values'] = list(self.profiles.keys())
+                self.profile_combo.set('')
+                self.profile_name.set('')
+                
+                messagebox.showinfo("Profile Deleted", f"Profile '{profile_name}' deleted successfully!")
 
     def start_visualization_updates(self):
         """Start the real-time visualization update loop"""

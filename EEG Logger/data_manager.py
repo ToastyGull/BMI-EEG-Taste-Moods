@@ -54,9 +54,15 @@ class DataManager:
         if isinstance(data, list):
             data = np.array(data)
 
-        # Generate base filename with timestamp
+        # Generate base filename with timestamp and custom name
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        base_filename = f"EEG_Recording_{timestamp}"
+        if session_name and session_name.strip():
+            # Clean session name (remove invalid file characters)
+            clean_name = "".join(c for c in session_name.strip() if c.isalnum() or c in (' ', '-', '_')).strip()
+            clean_name = clean_name.replace(' ', '_')
+            base_filename = f"{clean_name}_{timestamp}"
+        else:
+            base_filename = f"EEG_Recording_{timestamp}"
 
         # Create metadata
         metadata = {
