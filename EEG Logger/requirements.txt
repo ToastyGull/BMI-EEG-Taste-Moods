@@ -1,0 +1,25 @@
+# BITalino EEG Recorder - Required Python packages
+
+# Core BITalino communication
+bitalino>=1.2.0
+pyserial>=3.4
+numpy>=1.19.0
+
+# GUI framework (built into Python)
+# tkinter (included with Python)
+
+# Web interface
+flask>=2.0.0
+
+# Data visualization
+matplotlib>=3.3.0
+
+# Data export formats
+h5py>=3.0.0          # For HDF5 export
+pyedflib>=0.1.26     # For EDF export
+
+# Optional: Bluetooth support (not needed for Mac serial connection)
+# pybluez>=0.23        # Only needed for direct Bluetooth on Windows/Linux
+
+# Development and testing
+pytest>=6.0.0        # For testing (optional)
