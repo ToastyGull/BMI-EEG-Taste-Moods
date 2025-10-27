@@ -1,0 +1,43 @@
+classdef BrainWave
+    %BRAINWAVE class containing information of a single signal
+
+    properties 
+        name
+        rawSignal;
+        clippedSignal;
+        delta
+        theta
+        alpha
+        beta
+        gamma
+       
+        fs=1000
+    end
+
+    methods
+        function obj = BrainWave(fileName, inputSignal, metaRow)
+            %BRAINWAVE Construct an instance of this class
+            %   Detailed explanation goes here
+            obj.name=fileName;
+            obj.rawSignal=inputSignal;
+            obj.clippedSignal = obj.trimSignal(inputSignal, metaRow{1, 3}, metaRow{1, 4});
+            
+            obj.delta=EEGFilter.deltaFilter(obj.clippedSignal);
+            obj.theta=EEGFilter.thetaFilter(obj.clippedSignal);
+            obj.alpha=EEGFilter.alphaFilter(obj.clippedSignal);
+            obj.beta=EEGFilter.betaFilter(obj.clippedSignal);
+            obj.gamma=EEGFilter.gammaFilter(obj.clippedSignal);
+           
+        end
+
+        function tSignal = trimSignal( obj, inputSignal,startTime,stopTime)
+            %Clip Signal to start and end in s. fs=1000
+            startSample = floor(startTime * obj.fs) + 1;  % Convert time to sample index
+            stopSample = floor(stopTime * obj.fs);
+            tSignal = inputSignal(startSample:stopSample);
+        end
+
+
+    end
+end
+
