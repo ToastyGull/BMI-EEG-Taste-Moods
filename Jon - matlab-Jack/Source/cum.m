@@ -1,3 +1,1 @@
-
-
 disp ("cock&ballz")
