@@ -13,23 +13,37 @@ CalculatedValues = cell(numFiles, 2);
 fileIndex = 1;
 while hasdata(tds)
     eegData = read(tds);
+
+    % Extract second column data
+    column2Data = eegData{:, 2};
     
     % Calculate the mean of all EEG data
-    meanEEG = mean(eegData{:,:}, 'all');
-    
-    % Get the current filename
-    currentFile = tds.Files{fileIndex};
-    % a comment that says somth important!!!!!
+    meanEEG = mean(column2Data);
+    stdEEG = std(column2Data);
+    varEEG = var(column2Data);
+    medianEEG = median(column2Data);
+
+    % % Get the current filename
+    % currentFile = tds.Files{fileIndex};
+    % % a comment that says somth important!!!!!
+
+    % Extract filename without path
+    [~, name, ext] = fileparts(tds.Files{fileIndex});
+    filenameOnly = [name, ext];
     
     % Store results
-    CalculatedValues{fileIndex, 1} = currentFile;
+    CalculatedValues{fileIndex, 1} = filenameOnly;
     CalculatedValues{fileIndex, 2} = meanEEG;
+    CalculatedValues{fileIndex, 3} = stdEEG;
+    CalculatedValues{fileIndex, 4} = varEEG;
+    CalculatedValues{fileIndex, 5} = medianEEG;
     
+
     fileIndex = fileIndex + 1;
 end
 
 % Convert to table
-resultsTable = cell2table(CalculatedValues, 'VariableNames', {'Filename', 'Mean'});
+resultsTable = cell2table(CalculatedValues, 'VariableNames', {'Filename', 'Mean', 'std', 'var', 'median'});
 
 % Display results
 disp(resultsTable);
