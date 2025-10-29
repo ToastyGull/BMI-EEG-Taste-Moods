@@ -3,6 +3,7 @@ classdef BrainWave
 
     properties 
         name
+        rating
         rawSignal;
         cleanSignal;
         clippedSignal;
@@ -20,12 +21,14 @@ classdef BrainWave
         function obj = BrainWave(fileName, inputSignal, clean ,metaRow)
             %BRAINWAVE Construct an instance of this class
             %   Detailed explanation goes here
-            obj.name=fileName;
+            obj.name=fileName; 
+            obj.rating=metaRow{1,2};
             obj.rawSignal=inputSignal;
             obj.cleanSignal=clean;
             obj.clippedSignal = obj.trimSignal(clean, metaRow{1, 3}, metaRow{1, 4});
             obj.clippedRaw=obj.trimSignal(inputSignal, metaRow{1, 3}, metaRow{1, 4});
-          
+         
+
             obj.delta=EEGFilter.deltaFilter(obj.clippedSignal);
             obj.theta=EEGFilter.thetaFilter(obj.clippedSignal);
             obj.alpha=EEGFilter.alphaFilter(obj.clippedSignal);
