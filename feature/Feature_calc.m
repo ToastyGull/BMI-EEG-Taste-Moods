@@ -1,6 +1,13 @@
 % Create a datastore for EEG data
-dataDir = '/Users/gulliverwright/Documents/MATLAB/BMI-EEG-Taste-Moods/eeg_recordings/Copy_of_Trimmed test day 2.0/1';
+dataDir = '/Users/gulliverwright/Documents/MATLAB/BMI-EEG-Taste-Moods/eeg_recordings/Trimmed test day 2.0/';
 tds = tabularTextDatastore(dataDir, 'IncludeSubfolders', true, 'FileExtensions', '.txt');
+
+% Filter files to include only those containing "_trimmed" in their name
+allFiles = tds.Files;
+filteredFiles = allFiles(contains(allFiles, '_trimmed'));
+
+% Update the datastore to use only filtered files
+tds.Files = filteredFiles;
 
 % Set ReadSize to read one complete file at a time
 tds.ReadSize = 'file';
@@ -48,6 +55,3 @@ resultsTable = cell2table(CalculatedValues, 'VariableNames', {'Filename', 'Mean'
 % Display results
 disp(resultsTable);
 disp("done");
-
-
-% very important comment
