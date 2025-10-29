@@ -174,6 +174,27 @@ fprintf('\n✓ COMPLETE - Saved to: %s\n', outputFile);
 fprintf('  Final: %d rows × %d columns\n', ...
     height(combinedTable), width(combinedTable));
 
+% Define save directory and filename
+saveDirectory = '/Users/jacknilsen/MATLAB EXPORT STUFF';
+csvFileName = 'EEG_Combined_64Classes_WithRatings.csv';
+matFileName = 'EEG_Combined_64Classes_WithRatings.mat';
+
+% Create full file paths
+csvFilePath = fullfile(saveDirectory, csvFileName);
+matFilePath = fullfile(saveDirectory, matFileName);
+
+% Save as CSV
+writetable(combinedTable, csvFilePath);
+fprintf('\n✓ CSV COMPLETE - Saved to: %s\n', csvFilePath);
+
+% Also save as MAT file (for faster loading in MATLAB later)
+save(matFilePath, 'combinedTable', 'fileNames');
+fprintf('✓ MAT COMPLETE - Saved to: %s\n', matFilePath);
+
+fprintf('  Final: %d rows × %d columns\n', ...
+    height(combinedTable), width(combinedTable));
+
+
 % Final verification
 fprintf('\n=== FINAL VERIFICATION ===\n');
 if sum(isnan(Rating)) == 0
