@@ -34,9 +34,9 @@ end
 %%
 % CODE FOR WRITING Signals to ESV
 if preprocess==false
-outputDir = 'ExportedCSVs';                % Name of your subfolder
+outputDir = 'ExportedCSVs_Brainwave_Types';                % Name of your subfolder
 else
-    outputDir = 'preExportedCSVs';
+    outputDir = 'ExportedCSVs_Preprocessed_Brainwave_Types';
 end
 
 if ~exist(outputDir, 'dir')

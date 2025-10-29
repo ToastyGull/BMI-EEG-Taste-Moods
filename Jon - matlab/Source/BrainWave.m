@@ -36,9 +36,12 @@ classdef BrainWave
 
         function tSignal = trimSignal( obj, inputSignal,startTime,stopTime)
             %Clip Signal to start and end in s. fs=1000
+            
             startSample = floor(startTime * obj.fs) + 1;  % Convert time to sample index
             stopSample = floor(stopTime * obj.fs);
+            sampleLength=stopTime-startTime;
             tSignal = inputSignal(startSample:stopSample);
+            disp("trimmed from "+ startTime+" to "+stopTime + ": New Length= "+sampleLength+"s")
         end
 
 
