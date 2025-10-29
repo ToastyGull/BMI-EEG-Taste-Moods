@@ -167,8 +167,12 @@ for i = 1:length(uniqueRecordings)
 end
 
 % STEP 8: Save
+saveDirectory = '/Users/gulliverwright/Documents/MATLAB/BMI-EEG-Taste-Moods/Jon - matlab/Source';
+
 outputFile = 'EEG_Combined_64Classes_WithRatings.mat';
+fullFilePath = fullfile(saveDirectory, outputFile);
 save(outputFile, 'combinedTable', 'fileNames');
+
 
 fprintf('\n✓ COMPLETE - Saved to: %s\n', outputFile);
 fprintf('  Final: %d rows × %d columns\n', ...
