@@ -6,6 +6,11 @@ tds = tabularTextDatastore(dataDir, 'IncludeSubfolders', true, 'FileExtensions',
 allFiles = tds.Files;
 filteredFiles = allFiles(contains(allFiles, '_trimmed'));
 
+% Further filter to include only files from subdirectories 1, 2, 3, 4, 5, 6
+validDirs = {[filesep '1' filesep], [filesep '2' filesep], [filesep '3' filesep], [filesep '4' filesep], ...
+[filesep '5' filesep], [filesep '6' filesep]};dirFilter = cellfun(@(f) any(contains(f, validDirs)), filteredFiles);
+filteredFiles = filteredFiles(dirFilter);
+
 % Update the datastore to use only filtered files
 tds.Files = filteredFiles;
 
@@ -55,3 +60,7 @@ resultsTable = cell2table(CalculatedValues, 'VariableNames', {'Filename', 'Mean'
 % Display results
 disp(resultsTable);
 disp("done");
+
+% Display filtered files for verification
+disp('Files to be processed:');
+disp(tds.Files);
