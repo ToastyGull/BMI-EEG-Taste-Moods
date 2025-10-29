@@ -9,7 +9,7 @@ fprintf('Combined table: %d rows × %d columns\n', ...
     height(combinedTable), width(combinedTable));
 
 % STEP 1: Read Excel for non-C files
-excelFile = 'taste rating record.xlsx';
+excelFile = 'C:\Users\gullw\Documents\MATLAB\Jon - matlab\Source\taste rating record2.xlsx';
 sheetName = '6 Round Set - 2';
 
 fprintf('\nReading Excel file for numeric IDs...\n');
