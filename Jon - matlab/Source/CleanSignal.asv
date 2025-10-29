@@ -1,0 +1,29 @@
+classdef Preprocess
+    %PREPROCESSING Summary of this class goes here
+    %   Detailed explanation goes here
+
+    properties(Constant)
+        fs=1000
+    end
+
+    methods (Static)
+        function cleanSignal = Preprocess(signal)
+
+            signal = bandstop(signal, [49 51], fs);
+
+            %dc offset
+            signal = signal - mean(signal);
+
+            %outliers
+            threshold = 3 * std(signal);
+            artifact_idx = abs(signal) > threshold;
+
+            signal(artifact_idx) = NaN;
+            signal = fillmissing(signal, 'linear');
+
+            cleanSignal=signal;
+
+            % eeg_normalized = (signal - mean(signal)) / std(signal);
+        end
+    end
+end

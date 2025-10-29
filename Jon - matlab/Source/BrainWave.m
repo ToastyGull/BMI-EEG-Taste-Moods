@@ -4,24 +4,28 @@ classdef BrainWave
     properties 
         name
         rawSignal;
+        cleanSignal;
         clippedSignal;
-        delta
-        theta
-        alpha
-        beta
-        gamma
+        clippedRaw;
+        delta;
+        theta;
+        alpha;
+        beta;
+        gamma;
        
         fs=1000
     end
 
     methods
-        function obj = BrainWave(fileName, inputSignal, metaRow)
+        function obj = BrainWave(fileName, inputSignal, clean ,metaRow)
             %BRAINWAVE Construct an instance of this class
             %   Detailed explanation goes here
             obj.name=fileName;
             obj.rawSignal=inputSignal;
-            obj.clippedSignal = obj.trimSignal(inputSignal, metaRow{1, 3}, metaRow{1, 4});
-            
+            obj.cleanSignal=clean;
+            obj.clippedSignal = obj.trimSignal(clean, metaRow{1, 3}, metaRow{1, 4});
+            obj.clippedRaw=obj.trimSignal(inputSignal, metaRow{1, 3}, metaRow{1, 4});
+          
             obj.delta=EEGFilter.deltaFilter(obj.clippedSignal);
             obj.theta=EEGFilter.thetaFilter(obj.clippedSignal);
             obj.alpha=EEGFilter.alphaFilter(obj.clippedSignal);
