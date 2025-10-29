@@ -1,9 +1,21 @@
+%Run main.m to get a full import and processing of files. 
+% The signals are eventually exported as csvs into /ExportedCSVs_Brainwave_Types
+% The csvs are all concatenated into source folder as concatenated_data.csv'
+
+%To generate test data run testSetExtraction.m This will generate the csvs
+%into /ExportedTestSetBrainwaves
+%concatenated file is in source as combined_testset_brainwaves.csv
+
+%For basic preprocessing change line 16 to preprocess=1; The test set data
+%is not set up for this though
+
+
 files = dir(fullfile('TxtFiles/', '**', '*.txt'));
 opts = detectImportOptions('taste rating record.xlsx', 'Sheet', '6 Round Set - 2');
 opts.DataRange = '2:100';  % Start reading from row 3 onwards (adjust 100 as needed)
 metaTable = readtable('taste rating record.xlsx', opts);
 fs=1000;
-preprocess=0 %Preprocess or not;
+preprocess=0; %Preprocess or not;
 %%
 
 for i=1:length(files)
