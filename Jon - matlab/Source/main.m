@@ -1,4 +1,4 @@
-files = dir(fullfile(pwd, '**', '*.txt'));
+files = dir(fullfile('TxtFiles/', '**', '*.txt'));
 metaDataFileName='taste rating record.xlsx'; 
 sheet='6 Round Set - 2';
 metaTable=readtable(metaDataFileName,'Sheet',sheet);

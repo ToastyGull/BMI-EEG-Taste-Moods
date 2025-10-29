@@ -1,4 +1,4 @@
-files = dir(fullfile(pwd, '**', '*.txt'));
+files = dir(fullfile('TxtFiles/', '**', '*.txt'));
 metaDataFileName='taste rating record.xlsx'; 
 sheet='6 Round Set - 2';
 metaTable=readtable(metaDataFileName,'Sheet',sheet);
@@ -53,7 +53,7 @@ for idx = 1:length(brainWaveList)
 
     typeArray=repmat(bw.type,N,1);
     ratingArray=repmat(bw.rating,N,1);
-    
+    nameArray=repmat(bw.name,N,1);
     signalTable = table( ...
         time_ms, ...
         typeArray,...
@@ -64,7 +64,8 @@ for idx = 1:length(brainWaveList)
         bw.beta(:), ...
         bw.gamma(:), ...
         ratingArray,...
-        'VariableNames', {'time_ms','type','clippedSignal','theta','delta','alpha','beta','gamma','rating'} ...
+        nameArray,...
+        'VariableNames', {'time_ms','type','clippedSignal','theta','delta','alpha','beta','gamma','rating','name'} ...
     );
 
     outFileName = strcat(outputDir, '/', char(bw.name), '.csv');   % Include subfolder in filename
@@ -78,35 +79,26 @@ end
 
 %%
 % Concatinate 
-subfolder = 'ExportedCSVs_Brainwave_Types';  % Replace with your subfolder name
+subfolder = 'ExportedCSVs_Brainwave_Types';  
 folderPath = fullfile(pwd, subfolder);
-
-% Get a list of all CSV files in the subfolder
 csvFiles = dir(fullfile(folderPath, '*.csv'));
-
-% Initialize an empty table to store concatenated data
 allData = [];
 
 for k = 1:length(csvFiles)
-    disp("concatenating "+ k
+    disp("concatenating "+ k+"/"+length(csvFiles));
     filePath = fullfile(folderPath, csvFiles(k).name);
-    % Read each CSV file as a table
-    T = readtable(filePath);
     
-    % Append to the combined table
+    % Try specifying delimiter explicitly
+    T = readtable(filePath, 'Delimiter', ','); 
+    
     if isempty(allData)
         allData = T;
     else
-        % Vertically concatenate, assuming same variables/columns
-        allData = [allData; T];  
+        allData = [allData; T];
     end
-
 end
 
-% Optional: save concatenated data to a new CSV
-writetable(allData, fullfile(folderPath, 'concatenated_data.csv'));
-
-% Display message
+writetable(allData, fullfile(pwd, 'concatenated_data.csv'));
 fprintf('Concatenated %d files into concatenated_data.csv\n', length(csvFiles));
 
 
