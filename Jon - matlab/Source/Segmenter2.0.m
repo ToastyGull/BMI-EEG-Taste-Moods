@@ -6,7 +6,7 @@ function split_files_into_chunks()
 
     % === USER CONFIGURATION ===
     % Set the input directory containing your .txt files
-    input_dir = 'C:\path\to\your\input\directory';
+    input_dir = 'C:\Users\gullw\Documents\MATLAB\BMI-EEG-Taste-Moods\Jon - matlab\Source\ExportedCSVs_Brainwave_Types';
 
     % Set the output directory where split files will be saved
     output_dir = 'C:\path\to\your\output\directory';
