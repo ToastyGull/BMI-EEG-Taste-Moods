@@ -1,9 +1,10 @@
 files = dir(fullfile('TxtFiles/', '**', '*.txt'));
-metaDataFileName='taste rating record.xlsx'; 
 sheet='6 Round Set - 2';
-metaTable=readtable(metaDataFileName,'Sheet',sheet);
+metaTable=readtable('taste rating record.xlsx','Sheet',sheet);
 fs=1000;
 preprocess=0 %Preprocess or not;
+
+
 %%
 
 for i=1:length(files)

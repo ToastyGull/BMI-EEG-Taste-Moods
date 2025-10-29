@@ -1,7 +1,7 @@
 files = dir(fullfile('TxtFiles/', '**', '*.txt'));
-metaDataFileName='taste rating record.xlsx'; 
-sheet='6 Round Set - 2';
-metaTable=readtable(metaDataFileName,'Sheet',sheet);
+opts = detectImportOptions('taste rating record.xlsx', 'Sheet', '6 Round Set - 2');
+opts.DataRange = '2:100';  % Start reading from row 3 onwards (adjust 100 as needed)
+metaTable = readtable('taste rating record.xlsx', opts);
 fs=1000;
 preprocess=0 %Preprocess or not;
 %%
@@ -49,8 +49,6 @@ for idx = 1:length(brainWaveList)
     N = length(bw.clippedSignal);
     time_ms = (0:N-1)' / bw.fs * 1000;
 
-
-
     typeArray=repmat(bw.type,N,1);
     ratingArray=repmat(bw.rating,N,1);
     nameArray=repmat(bw.name,N,1);
@@ -65,7 +63,7 @@ for idx = 1:length(brainWaveList)
         bw.gamma(:), ...
         ratingArray,...
         nameArray,...
-        'VariableNames', {'time_ms','type','clippedSignal','theta','delta','alpha','beta','gamma','rating','name'} ...
+        'VariableNames', {'time_ms','type','unfiltered','theta','delta','alpha','beta','gamma','rating','name'} ...
     );
 
     outFileName = strcat(outputDir, '/', char(bw.name), '.csv');   % Include subfolder in filename
