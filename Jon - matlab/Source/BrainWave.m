@@ -3,6 +3,7 @@ classdef BrainWave
 
     properties 
         name
+        type
         rating
         rawSignal;
         cleanSignal;
@@ -22,6 +23,7 @@ classdef BrainWave
             %BRAINWAVE Construct an instance of this class
             %   Detailed explanation goes here
             obj.name=fileName; 
+            obj.type=metaRow{1,1};
             obj.rating=metaRow{1,2};
             obj.rawSignal=inputSignal;
             obj.cleanSignal=clean;

@@ -3,7 +3,7 @@ metaDataFileName='taste rating record.xlsx';
 sheet='6 Round Set - 2';
 metaTable=readtable(metaDataFileName,'Sheet',sheet);
 fs=1000;
-preprocess=false %set
+preprocess=0 %Preprocess or not;
 %%
 
 for i=1:length(files)
@@ -17,7 +17,7 @@ fullFilePath = fullfile(filePath, fileName);
 dataset=importdata(fullFilePath);
 rowMetaTable=metaTable(i,:);
 rawSignal= dataset.data(:,6);
-preproSignal=CleanSignal.Preprocess(rawSignal,fs,0); %should signal be preprocessed?
+preproSignal=CleanSignal.Preprocess(rawSignal,fs,preprocess); %should signal be preprocessed?
 
 currentBW=BrainWave(fileName,rawSignal,preproSignal,metaTable(i,:));
 
@@ -34,9 +34,9 @@ end
 %%
 % CODE FOR WRITING Signals to ESV
 if preprocess==false
-outputDir = 'ExportedCSVs';                % Name of your subfolder
+outputDir = 'ExportedCSVs_Brainwave_Types';                % Name of your subfolder
 else
-    outputDir = 'preExportedCSVs';
+    outputDir = 'ExportedCSVs_Preprocessed_Brainwave_Types';
 end
 
 if ~exist(outputDir, 'dir')
@@ -49,23 +49,66 @@ for idx = 1:length(brainWaveList)
     N = length(bw.clippedSignal);
     time_ms = (0:N-1)' / bw.fs * 1000;
 
+
+
+    typeArray=repmat(bw.type,N,1);
+    ratingArray=repmat(bw.rating,N,1);
+    
     signalTable = table( ...
         time_ms, ...
+        typeArray,...
         bw.clippedSignal(:), ...
         bw.theta(:), ...
         bw.delta(:), ...
         bw.alpha(:), ...
         bw.beta(:), ...
         bw.gamma(:), ...
-        'VariableNames', {'time_ms','clippedSignal','theta','delta','alpha','beta','gamma'} ...
+        ratingArray,...
+        'VariableNames', {'time_ms','type','clippedSignal','theta','delta','alpha','beta','gamma','rating'} ...
     );
 
     outFileName = strcat(outputDir, '/', char(bw.name), '.csv');   % Include subfolder in filename
 
     writetable(signalTable, outFileName);
 
+
+
     fprintf('Exported %s\n', outFileName);
 end
+
+%%
+% Concatinate 
+subfolder = 'ExportedCSVs_Brainwave_Types';  % Replace with your subfolder name
+folderPath = fullfile(pwd, subfolder);
+
+% Get a list of all CSV files in the subfolder
+csvFiles = dir(fullfile(folderPath, '*.csv'));
+
+% Initialize an empty table to store concatenated data
+allData = [];
+
+for k = 1:length(csvFiles)
+    disp("concatenating "+ k
+    filePath = fullfile(folderPath, csvFiles(k).name);
+    % Read each CSV file as a table
+    T = readtable(filePath);
+    
+    % Append to the combined table
+    if isempty(allData)
+        allData = T;
+    else
+        % Vertically concatenate, assuming same variables/columns
+        allData = [allData; T];  
+    end
+
+end
+
+% Optional: save concatenated data to a new CSV
+writetable(allData, fullfile(folderPath, 'concatenated_data.csv'));
+
+% Display message
+fprintf('Concatenated %d files into concatenated_data.csv\n', length(csvFiles));
+
 
 
 %% testing code for extracting signals

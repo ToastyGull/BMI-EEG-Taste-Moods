@@ -3,7 +3,7 @@ metaDataFileName='taste rating record.xlsx';
 sheet='6 Round Set - 2';
 metaTable=readtable(metaDataFileName,'Sheet',sheet);
 fs=1000;
-preprocess=0 %Preprocess or not
+preprocess=0 %Preprocess or not;
 %%
 
 for i=1:length(files)
@@ -49,23 +49,58 @@ for idx = 1:length(brainWaveList)
     N = length(bw.clippedSignal);
     time_ms = (0:N-1)' / bw.fs * 1000;
 
+
+
+    typeArray=repmat(bw.type,N,1);
+    ratingArray=repmat(bw.rating,N,1);
+    nameArray=repmat(bw.name,N,1);
     signalTable = table( ...
         time_ms, ...
+        typeArray,...
         bw.clippedSignal(:), ...
         bw.theta(:), ...
         bw.delta(:), ...
         bw.alpha(:), ...
         bw.beta(:), ...
         bw.gamma(:), ...
-        'VariableNames', {'time_ms','clippedSignal','theta','delta','alpha','beta','gamma'} ...
+        ratingArray,...
+        nameArray,...
+        'VariableNames', {'time_ms','type','clippedSignal','theta','delta','alpha','beta','gamma','rating','name'} ...
     );
 
     outFileName = strcat(outputDir, '/', char(bw.name), '.csv');   % Include subfolder in filename
 
     writetable(signalTable, outFileName);
 
+
+
     fprintf('Exported %s\n', outFileName);
 end
+
+%%
+% Concatinate 
+subfolder = 'ExportedCSVs_Brainwave_Types';  
+folderPath = fullfile(pwd, subfolder);
+csvFiles = dir(fullfile(folderPath, '*.csv'));
+allData = [];
+
+for k = 1:length(csvFiles)
+    disp("concatenating "+ k+"/"+length(csvFiles));
+    filePath = fullfile(folderPath, csvFiles(k).name);
+    
+    % Try specifying delimiter explicitly
+    T = readtable(filePath, 'Delimiter', ','); 
+    
+    if isempty(allData)
+        allData = T;
+    else
+        allData = [allData; T];
+    end
+end
+
+writetable(allData, fullfile(pwd, 'concatenated_data.csv'));
+fprintf('Concatenated %d files into concatenated_data.csv\n', length(csvFiles));
+
 
 
 %% testing code for extracting signals
