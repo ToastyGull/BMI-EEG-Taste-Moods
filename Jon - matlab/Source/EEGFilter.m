@@ -8,7 +8,7 @@ classdef EEGFilter
     methods(Static)
         %Delta signal 0.5-4Hz
         function filteredSignal= deltaFilter(signal)
-            filteredSignal = bandpass(signal, [0.5 4],EEGFilter.fs);
+            filteredSignal = bandpass(signal, [1 4],EEGFilter.fs);
         end
 
         %Theta signal 4-8Hz
