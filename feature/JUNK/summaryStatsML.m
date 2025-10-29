@@ -1,4 +1,4 @@
-%Summary Stats to Train ML Models
+    %Summary Stats to Train ML Models
 
 % Load the data
 dataFile = '/Users/jacknilsen/MATLAB EXPORT STUFF/EEG_Combined_64Classes_WithRatings.mat';
